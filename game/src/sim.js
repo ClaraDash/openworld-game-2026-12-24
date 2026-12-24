@@ -317,7 +317,12 @@ export function unfold(state) {
   if (!snap) return { ok: false, reason: 'the continent is already flat' };
   if (state.foldPower < 5) return { ok: false, reason: 'not enough fold-power to unfold' };
   const data = JSON.parse(snap);
+  const earned = new Map(state.places.map((p) => [p.id, { favor: p.favor, visits: p.visits }]));
   state.tiles = data.tiles; state.places = data.places;
+  for (const p of state.places) {
+    const e = earned.get(p.id);
+    if (e) { p.favor = Math.max(p.favor, e.favor); p.visits = Math.max(p.visits, e.visits); }
+  }
   state.player = data.player; state.vehicle = data.vehicle;
   state.foldPower -= 5; state.stats.unfolds++;
   state.combo = 0; state.comboT = 0;
@@ -390,9 +395,10 @@ export function acceptSideQuest(state) {
   const town = state.places.find((p) => p.town && distance(state.player, p) < 2.2);
   if (!town) return { ok: false, reason: 'quest boards hang in towns — stand in one and press B' };
   const towns = state.places.filter((p) => p.town && p.id !== town.id);
-  const pick = Math.floor(hash(town.x * 10, state.sideDone * 7 + state.deliveries, state.seed) * towns.length);
+  const home = PLACES.find((p) => p.id === town.id);
+  const pick = Math.floor(hash(home.x * 10, state.sideDone * 7, state.seed) * towns.length);
   const dest = towns[pick % towns.length];
-  const cargo = SIDE_CARGO[Math.floor(hash(town.y * 10, state.sideDone, state.seed) * SIDE_CARGO.length)];
+  const cargo = SIDE_CARGO[Math.floor(hash(home.y * 10, state.sideDone, state.seed) * SIDE_CARGO.length)];
   const reward = 25 + Math.round(distance(town, dest) * 1.6);
   state.sideQuest = { from: town.id, to: dest.id, cargo: cargo.cargo, zh: cargo.zh, reward, carrying: true };
   say(state, `Quest board: ${cargo.cargo} ${cargo.zh} → ${dest.name} ${dest.zh} for ${reward} coins. Blue beacon marks it.`, 4.5);
@@ -430,13 +436,14 @@ function tryPickupDeliver(state) {
   state.coins += earned;
   state.score += earned * stars;
   state.stars += stars;
+  const seasonDuring = seasonOf(state).name;
   state.deliveries++;
   target.favor++; target.visits++;
   state.lastDelivery = {
     task: state.taskIndex, cargo: task.cargo, to: target.name, zh: target.zh,
     foldsUsed: state.foldsUsed, par: task.par, limit: task.limit,
     stars, earned, time: state.taskTime, favor: target.favor,
-    bestCombo: state.bestCombo, season: seasonOf(state).name,
+    bestCombo: state.bestCombo, season: seasonDuring,
   };
   state.carrying = false;
   state.combo = 0; state.comboT = 0;
@@ -446,7 +453,7 @@ function tryPickupDeliver(state) {
 
 export function nextTask(state) {
   if (state.phase !== 'delivered') return { ok: false, reason: 'no delivery to advance from' };
-  const seasonBefore = seasonOf(state).id;
+  const seasonBefore = SEASONS[Math.floor((state.deliveries - 1) / 2) % SEASONS.length].id;
   state.taskIndex++;
   state.foldsUsed = 0; state.taskTime = 0; state.route = [];
   state.foldPower = Math.min(state.maxFoldPower, state.foldPower + 35);
