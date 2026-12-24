@@ -34,8 +34,43 @@ const ENTRY = {
   mechanism: "You don't walk the map. You fold it: flip one side of the paper continent over a crease so far landmarks land at your feet and terrain flips — mountains to valleys, rivers to bridges — then walk or drive the folded route.",
   landmarks: ['Port Azure', 'First Light lighthouse', 'Elderwood', 'Crease City', 'Snowpeak', 'Sun Temple', 'Ember Forge volcano', 'Mirror Falls'],
   controls: 'WASD/arrows walk or drive, E enter/exit truck, F fold mode then click a side of a crease to fold it over, R unfold, T rest in town, B quest board, click plots a route waypoint, P pause, M mute, Enter start/next order',
-  systems: 'crease combo chains, town quest-board side parcels, four seasons, crease folding with mirrored landmarks and flipped terrain, per-order fold budget + par stars, fold-power and fuel economies, five weathers, town favour discounts, ten-order delivery chain, route line + waypoints, minimap of the folded sheet, synthesized paper-rustle sound',
+  systems: 'crease combo chains, town quest-board side parcels, four seasons, caravans and weather fronts with fold-price bands, escort dividends and a discovery log, crease folding with mirrored landmarks and flipped terrain, per-order fold budget + par stars, fold-power and fuel economies, five weathers, town favour discounts, ten-order delivery chain, route line + waypoints, minimap of the folded sheet, synthesized paper-rustle sound',
 };
+
+// The caravan/weather-front module is pure logic imported by sim.js;
+// preflight verifies it shipped with the entry and still exports the
+// surface sim and render depend on, so a half-copied game/ folder
+// fails here instead of in the player's browser.
+const TRADE_MODULE = {
+  path: 'game/src/caravan.js',
+  version: 'caravans-weather/1',
+  exports: [
+    'createCaravanSystem', 'advanceTrade', 'foldCaravans',
+    'foldCostMultiplier', 'comboWindowBonus', 'serializeTrade',
+    'restoreTrade', 'frontKind', 'frontStrengthAt', 'isEscorting',
+  ],
+};
+
+function checkTradeModule(problems: string[]): void {
+  const modulePath = join(here, TRADE_MODULE.path);
+  if (!existsSync(modulePath)) {
+    problems.push(`${TRADE_MODULE.path} is missing; caravans cannot depart`);
+    return;
+  }
+  const source = readFileSync(modulePath, 'utf8');
+  if (!source.includes(TRADE_MODULE.version)) {
+    problems.push(`${TRADE_MODULE.path} does not declare ${TRADE_MODULE.version}`);
+  }
+  for (const name of TRADE_MODULE.exports) {
+    if (!new RegExp(`export function ${name}\\b`).test(source)) {
+      problems.push(`${TRADE_MODULE.path} no longer exports ${name}`);
+    }
+  }
+  const simSource = readFileSync(join(here, 'game/src/sim.js'), 'utf8');
+  if (!simSource.includes("from './caravan.js'")) {
+    problems.push('game/src/sim.js does not import the caravan module');
+  }
+}
 
 function listFiles(dir: string, prefix = ''): string[] {
   const found: string[] = [];
@@ -78,6 +113,7 @@ function preflight(): void {
     if (bytes > 262144) problems.push(`screenshots/${name} is ${bytes} bytes, over the 256 KiB cap`);
   }
   if (!existsSync(join(here, 'LICENSE'))) problems.push('LICENSE is missing');
+  checkTradeModule(problems);
   if (problems.length) {
     console.error('main.ts: preflight refused this entry:');
     for (const problem of problems) console.error('  ' + problem);
@@ -88,6 +124,7 @@ function preflight(): void {
   console.log(`controls: ${ENTRY.controls}`);
   console.log(`systems: ${ENTRY.systems}`);
   console.log(`preflight ok: ${gameFiles.length} game files, ${shots.length} screenshots (${shots.join(', ')})`);
+  console.log(`trade system: ${TRADE_MODULE.version} (${TRADE_MODULE.path}, ${TRADE_MODULE.exports.length} exports verified)`);
 }
 
 preflight();

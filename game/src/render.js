@@ -4,7 +4,8 @@
 // Landmarks are drawn far larger than their tiles so a screenshot reads
 // at thumbnail size: lighthouse, snowpeak, port, temple, forest, volcano.
 
-import { WORLD_W, WORLD_H, TASKS, currentTask, targetPlace, sheetBounds, distance, grade, seasonOf, placeById } from './sim.js';
+import { WORLD_W, WORLD_H, TASKS, currentTask, targetPlace, sheetBounds, distance, grade, seasonOf, placeById, tradeSummary } from './sim.js';
+import { frontKind, frontStrengthAt, isEscorting } from './caravan.js';
 
 export const VIEW_W = 1280, VIEW_H = 720;
 
@@ -305,6 +306,126 @@ function drawCourier(ctx, state, tNow) {
   ctx.restore();
 }
 
+// The weather front: a soft north-south band of tinted air sliding
+// across the paper, strongest at its heart. Folding inside it is
+// priced by what it carries, so the band must be readable at a glance.
+function drawWeatherFront(ctx, state, bounds) {
+  if (!state.trade) return;
+  const front = state.trade.front;
+  const kind = frontKind(front);
+  const half = front.width / 2;
+  const x0 = Math.max(bounds.minX, front.x - half);
+  const x1 = Math.min(bounds.maxX, front.x + half);
+  if (x1 <= x0) return;
+  const grad = ctx.createLinearGradient(X(x0), 0, X(x1), 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.5, kind.tint);
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(X(x0), Y(bounds.minY), (x1 - x0) * cam.s, bounds.h * cam.s);
+  ctx.strokeStyle = 'rgba(255,248,231,0.55)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 8]);
+  ctx.beginPath();
+  ctx.moveTo(X(front.x), Y(bounds.minY));
+  ctx.lineTo(X(front.x), Y(bounds.maxY));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (front.x > bounds.minX && front.x < bounds.maxX) {
+    ctx.font = '800 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const label = kind.name;
+    const w = ctx.measureText(label).width + 16;
+    const ly = Y(bounds.minY) + 16;
+    ctx.fillStyle = 'rgba(24,32,28,0.66)';
+    ctx.beginPath(); ctx.roundRect(X(front.x) - w / 2, ly - 12, w, 20, 7); ctx.fill();
+    ctx.fillStyle = '#fff8e7';
+    ctx.fillText(label, X(front.x), ly + 3);
+  }
+}
+
+// One paper camel with cargo sacks; a gold ring marks an escorted
+// caravan, and perishable cargo gets a shrinking freshness tick.
+function drawCaravan(ctx, state, caravan, tNow) {
+  const u = cam.s;
+  const dest = placeById(state, caravan.to);
+  const dir = dest && dest.x < caravan.x ? -1 : 1;
+  const bob = Math.abs(Math.sin(tNow * 5 + caravan.id * 1.7)) * u * 0.06;
+  const px = X(caravan.x);
+  const py = Y(caravan.y) - bob;
+  ctx.fillStyle = 'rgba(60,40,20,0.25)';
+  ctx.beginPath(); ctx.ellipse(px, Y(caravan.y) + u * 0.42, u * 0.72, u * 0.2, 0, 0, 7); ctx.fill();
+  if (isEscorting(caravan, state.player)) {
+    ctx.strokeStyle = 'rgba(255,210,63,0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(px, Y(caravan.y) + u * 0.42, u * 0.95, u * 0.34, 0, 0, 7); ctx.stroke();
+  }
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(dir, 1);
+  ctx.strokeStyle = '#8d6e63';
+  ctx.lineWidth = u * 0.13;
+  ctx.lineCap = 'round';
+  const stride = Math.sin(tNow * 5 + caravan.id * 1.7) * u * 0.16;
+  ctx.beginPath(); ctx.moveTo(-u * 0.42, u * 0.1); ctx.lineTo(-u * 0.42 + stride, u * 0.48); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(u * 0.4, u * 0.1); ctx.lineTo(u * 0.4 - stride, u * 0.48); ctx.stroke();
+  ctx.fillStyle = '#c98d5e';
+  ctx.beginPath(); ctx.roundRect(-u * 0.62, -u * 0.34, u * 1.2, u * 0.52, u * 0.24); ctx.fill();
+  ctx.beginPath(); ctx.arc(-u * 0.18, -u * 0.42, u * 0.24, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(u * 0.28, -u * 0.42, u * 0.24, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#c98d5e';
+  ctx.lineWidth = u * 0.2;
+  ctx.beginPath(); ctx.moveTo(u * 0.52, -u * 0.24); ctx.quadraticCurveTo(u * 0.82, -u * 0.62, u * 0.92, -u * 0.78); ctx.stroke();
+  ctx.fillStyle = '#c98d5e';
+  ctx.beginPath(); ctx.ellipse(u * 1.02, -u * 0.8, u * 0.24, u * 0.15, 0.3, 0, 7); ctx.fill();
+  ctx.fillStyle = '#22303c';
+  ctx.beginPath(); ctx.arc(u * 1.06, -u * 0.84, 2.4, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e63946';
+  ctx.fillRect(-u * 0.42, -u * 0.72, u * 0.78, u * 0.2);
+  ctx.fillStyle = '#e9c46a';
+  ctx.fillRect(-u * 0.34, -u * 0.98, u * 0.3, u * 0.3);
+  ctx.fillRect(u * 0.04, -u * 0.98, u * 0.3, u * 0.3);
+  ctx.strokeStyle = '#b08954';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(-u * 0.34, -u * 0.98, u * 0.3, u * 0.3);
+  ctx.strokeRect(u * 0.04, -u * 0.98, u * 0.3, u * 0.3);
+  ctx.restore();
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const label = `驼队 ${caravan.zh} → ${dest ? dest.zh : ''}`;
+  const w = ctx.measureText(label).width + 12;
+  ctx.fillStyle = 'rgba(24,32,28,0.66)';
+  ctx.beginPath(); ctx.roundRect(px - w / 2, py - u * 1.52, w, 17, 6); ctx.fill();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.fillText(label, px, py - u * 1.52 + 12.5);
+}
+
+function drawCaravans(ctx, state, tNow) {
+  if (!state.trade) return;
+  for (const caravan of state.trade.caravans) drawCaravan(ctx, state, caravan, tNow);
+}
+
+// Discovery log overlay (L): the little milestones the road remembers.
+function drawDiscoveryLog(ctx, state) {
+  const entries = state.trade ? state.trade.log.slice(-8) : [];
+  const w = 640;
+  const h = 96 + Math.max(1, entries.length) * 26;
+  const x = (VIEW_W - w) / 2;
+  const y = (VIEW_H - h) / 2;
+  ctx.fillStyle = 'rgba(16,22,20,0.92)';
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 18); ctx.fill();
+  ctx.strokeStyle = '#f4a259'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 18); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f4a259'; ctx.font = '900 26px system-ui, sans-serif';
+  ctx.fillText('发现日志 DISCOVERY LOG', VIEW_W / 2, y + 42);
+  ctx.font = '600 14.5px system-ui, sans-serif'; ctx.fillStyle = '#eef6f0';
+  if (!entries.length) ctx.fillText('Nothing yet — the road is still teaching you.', VIEW_W / 2, y + 84);
+  entries.forEach((entry, i) => ctx.fillText(`· ${entry.text}`, VIEW_W / 2, y + 84 + i * 26));
+  ctx.fillStyle = '#cfe8d8'; ctx.font = '600 12.5px system-ui, sans-serif';
+  ctx.fillText('L / Esc — close', VIEW_W / 2, y + h - 16);
+}
+
 function drawRoute(ctx, state, tNow) {
   const target = targetPlace(state);
   const pts = [{ x: state.player.x, y: state.player.y }, ...state.route, { x: target.x, y: target.y }];
@@ -360,9 +481,12 @@ function drawHud(ctx, state, ui) {
   bar(ctx, VIEW_W - 182, 8, 164, state.fuel / state.maxFuel, '#f4842c', `燃料 FUEL ${Math.round(state.fuel)}`);
   // task card bottom-left (small)
   ctx.fillStyle = 'rgba(20,28,24,0.82)';
-  ctx.beginPath(); ctx.roundRect(14, VIEW_H - 86, 548, 72, 12); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(14, VIEW_H - 104, 548, 90, 12); ctx.fill();
   ctx.fillStyle = '#ffd23f'; ctx.font = '800 14px system-ui, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText(`📦 ${task.cargo} ${task.zh} · reward ${task.reward}+${state.sideQuest ? `   📌 board: ${state.sideQuest.cargo} → ${placeById(state, state.sideQuest.to).name} (${state.sideQuest.reward})` : '   📌 B in a town: quest-board parcel'}`, 28, VIEW_H - 60);
+  ctx.fillText(`📦 ${task.cargo} ${task.zh} · reward ${task.reward}+${state.sideQuest ? `   📌 board: ${state.sideQuest.cargo} → ${placeById(state, state.sideQuest.to).name} (${state.sideQuest.reward})` : '   📌 B in a town: quest-board parcel'}`, 28, VIEW_H - 78);
+  ctx.fillStyle = '#ffe9a8'; ctx.font = '700 12.5px system-ui, sans-serif';
+  const frontHere = state.trade ? frontStrengthAt(state.trade.front, state.player.x) : 0;
+  ctx.fillText(`🐫 ${tradeSummary(state)}${frontHere > 0.5 ? ' · you are inside the front!' : ''} · L discovery log`, 28, VIEW_H - 58);
   ctx.fillStyle = '#e8f2ea'; ctx.font = '600 12.5px system-ui, sans-serif';
   ctx.fillText(ui.foldMode
     ? 'FOLD MODE: move mouse to a crease, click a side to fold it over · F/Esc exit'
@@ -484,6 +608,7 @@ export function draw(ctx, state, ui) {
     ctx.beginPath(); ctx.moveTo(X(b.minX), Y(gy)); ctx.lineTo(X(b.maxX), Y(gy)); ctx.stroke();
   }
   ctx.setLineDash([]);
+  drawWeatherFront(ctx, state, b);
 
   if (anim) {
     // The flipping flap: compress toward the crease, lift, paper back.
@@ -542,6 +667,7 @@ export function draw(ctx, state, ui) {
       drawLandmark(ctx, p, tNow, false);
     }
   }
+  drawCaravans(ctx, state, tNow);
   drawTruck(ctx, state);
   drawCourier(ctx, state, tNow);
   // weather veil
@@ -617,4 +743,5 @@ export function draw(ctx, state, ui) {
       'Press ENTER to fold a fresh continent',
     ], '#ffd23f');
   }
+  if (ui.showLog) drawDiscoveryLog(ctx, state);
 }

@@ -6,6 +6,7 @@
 import {
   createGame, startGame, step, applyFold, unfold, toggleVehicle,
   restAtTown, nextTask, addWaypoint, say, foldCost, acceptSideQuest,
+  tradeSummary,
 } from './sim.js';
 import { draw, screenToWorld, creaseFromHover, VIEW_W, VIEW_H } from './render.js';
 import { shotPreset } from './shots.js';
@@ -18,7 +19,7 @@ const statusEl = document.getElementById('status');
 const params = new URLSearchParams(location.search);
 const shot = Number(params.get('shot') || 0);
 let state = createGame();
-let ui = { foldMode: false, hover: null, foldAnim: null, tNow: 0 };
+let ui = { foldMode: false, hover: null, foldAnim: null, tNow: 0, showLog: false };
 let pendingFold = null;
 const keys = new Set();
 
@@ -35,9 +36,15 @@ function announce(text) { if (statusEl) statusEl.textContent = text; }
 
 function beginFold(axis, line, side) {
   if (pendingFold || state.phase !== 'playing') return;
-  const { cost, moved } = foldCost(state, axis, line, side);
+  const { cost, moved, frontMult } = foldCost(state, axis, line, side);
   if (moved === 0 || moved === state.tiles.length) { sfx.denied(); say(state, 'That crease folds nothing — pick another.'); return; }
-  if (cost > state.foldPower) { sfx.denied(); say(state, `That fold costs ${cost} fold-power; you have ${Math.round(state.foldPower)}. Rest in a town (T).`); return; }
+  if (cost > state.foldPower) {
+    sfx.denied();
+    const frontNote = frontMult && frontMult !== 1
+      ? ` The weather front prices this crease ×${frontMult.toFixed(2)}.` : '';
+    say(state, `That fold costs ${cost} fold-power; you have ${Math.round(state.foldPower)}. Rest in a town (T).${frontNote}`);
+    return;
+  }
   pendingFold = { axis, line, side };
   ui.foldAnim = { axis, line, side, t: 0 };
   ui.foldMode = false;
@@ -66,8 +73,13 @@ addEventListener('keydown', (e) => {
   keys.add(k);
   if (shot) return;
   if (k === 'enter' || k === ' ') primaryAction();
-  else if (k === 'p' || k === 'escape') {
-    if (ui.foldMode) ui.foldMode = false;
+  else if (k === 'l') {
+    // Discovery log: what the caravans and the front have taught you.
+    ui.showLog = !ui.showLog;
+    if (ui.showLog) announce(`Discovery log — ${tradeSummary(state)}`);
+  } else if (k === 'p' || k === 'escape') {
+    if (ui.showLog) ui.showLog = false;
+    else if (ui.foldMode) ui.foldMode = false;
     else if (state.phase === 'playing') state.phase = 'paused';
     else if (state.phase === 'paused') state.phase = 'playing';
   } else if (k === 'r' && state.phase === 'paused') { state = createGame(); startGame(state); }

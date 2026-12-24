@@ -15,6 +15,19 @@
 //    favour without touching the main order's fold budget.
 //  - Seasons 四季: the sheet turns spring→summer→autumn→winter as
 //    orders complete, tinting the paper and shifting fold regen.
+//  - Caravans & Weather 驼队与天气锋面 (caravan.js): a weather front
+//    sweeps the sheet pricing folds up or down and stretching combo
+//    fuses, while paper caravans haul cargo town to town along the
+//    sheet's current shape — shorten their road with a fold and the
+//    arrival dividend grows; walk beside one to escort it.
+
+import {
+  createCaravanSystem, advanceTrade, foldCaravans, foldCostMultiplier,
+  comboWindowBonus, serializeTrade, restoreTrade, noteDiscovery,
+  frontStrengthAt, frontKind, tradeSummary,
+} from './caravan.js';
+
+export { tradeSummary };
 
 export const WORLD_W = 40;
 export const WORLD_H = 28;
@@ -176,6 +189,8 @@ export function createGame(seed = 20261224) {
     sideQuest: null,          // {from,to,cargo,zh,reward,carrying}
     sideDone: 0,
     stats: { walked: 0, driven: 0, refuels: 0, unfolds: 0 },
+    // Caravans & weather front: two camels already on the road.
+    trade: createCaravanSystem(seed, places),
   };
   return state;
 }
@@ -229,13 +244,25 @@ export function foldCost(state, axis, line, side) {
   let moved = 0;
   for (const t of state.tiles) if (onFoldSide(axis, line, side, t.x + 0.5, t.y + 0.5)) moved++;
   // Folding a whole half-continent costs more paper-power than a corner.
-  return { moved, cost: Math.round(8 + moved / 14) };
+  const base = 8 + moved / 14;
+  // The weather front prices the crease it currently sits on: folding
+  // with a tailwind is cheap paper, folding into snowfall is not.
+  // Horizontal creases feel the front at the courier's longitude,
+  // since the band itself runs north-south across the sheet.
+  const front = state.trade ? state.trade.front : null;
+  const at = axis === 'v' ? line : state.player.x;
+  const mult = front ? foldCostMultiplier(front, at) : 1;
+  const cost = Math.max(1, Math.round(base * mult));
+  return { moved, cost, baseCost: Math.round(base), frontMult: mult };
 }
 
 function snapshot(state) {
   return JSON.stringify({
     tiles: state.tiles, places: state.places,
     player: state.player, vehicle: state.vehicle,
+    // Caravans ride the fold too, so unfolding must put them back on
+    // the road they were walking before the crease flipped.
+    trade: state.trade ? serializeTrade(state.trade) : null,
   });
 }
 
@@ -283,6 +310,14 @@ export function applyFold(state, axis, line, side) {
   }
   state.route = state.route.map((w) =>
     onFoldSide(axis, line, side, w.x, w.y) ? mirrorPoint(axis, line, w.x, w.y) : w);
+  // Camels standing on the flap ride it over and keep hauling.
+  const caravansRode = state.trade
+    ? foldCaravans(state.trade, axis, line, side, onFoldSide, mirrorPoint)
+    : 0;
+  if (state.trade && frontStrengthAt(state.trade.front, axis === 'v' ? line : state.player.x) > 0.6) {
+    noteDiscovery(state.trade, 'fold-in-front',
+      `You folded inside a ${frontKind(state.trade.front).name}; the paper practically helped.`);
+  }
   state.foldPower -= cost;
   state.foldsUsed++; state.totalFolds++;
   const targetAfter = distance(state.player, targetPlace(state));
@@ -290,7 +325,11 @@ export function applyFold(state, axis, line, side) {
   let comboBonus = 0;
   if (targetAfter < targetBefore - 2) {
     state.combo = state.comboT > 0 ? state.combo + 1 : 1;
-    state.comboT = COMBO_WINDOW;
+    // A tailwind front under the crease stretches the combo fuse.
+    const fuseBonus = state.trade
+      ? comboWindowBonus(state.trade.front, axis === 'v' ? line : state.player.x)
+      : 0;
+    state.comboT = COMBO_WINDOW + fuseBonus;
     state.bestCombo = Math.max(state.bestCombo, state.combo);
     if (state.combo >= 2) {
       comboBonus = state.combo * 6;
@@ -306,7 +345,7 @@ export function applyFold(state, axis, line, side) {
     : targetAfter < targetBefore - 2
       ? `Folded! ${target.name} is now ${targetAfter.toFixed(0)} tiles away. Fold again fast to chain a combo.`
       : 'Folded. The continent rustles like a page.');
-  return { ok: true, cost, moved, targetBefore, targetAfter, combo: state.combo, comboBonus };
+  return { ok: true, cost, moved, targetBefore, targetAfter, combo: state.combo, comboBonus, caravansRode };
 }
 
 /** Unfold the last fold (paper remembers). Small power cost, does not
@@ -324,6 +363,9 @@ export function unfold(state) {
     if (e) { p.favor = Math.max(p.favor, e.favor); p.visits = Math.max(p.visits, e.visits); }
   }
   state.player = data.player; state.vehicle = data.vehicle;
+  // Older snapshots have no trade block; restoreTrade rebuilds a fresh
+  // road rather than leaving the sheet camel-less.
+  state.trade = restoreTrade(data.trade, state.seed, state.places);
   state.foldPower -= 5; state.stats.unfolds++;
   state.combo = 0; state.comboT = 0;
   say(state, 'Unfolded — mountains stand back up, bridges sink to rivers.');
@@ -370,7 +412,11 @@ export function restAtTown(state) {
   const town = state.places.find((p) => p.town && distance(state.player, p) < 2.2);
   if (!town) return { ok: false, reason: 'no town here' };
   const discount = Math.min(0.6, town.favor * 0.12);
-  const price = Math.max(0, Math.round(18 * (1 - discount)));
+  // A caravan watering in town shares its supplies: resting is cheaper
+  // while the camels are in, which rewards timing a rest to the road.
+  const caravanInTown = state.trade
+    && state.trade.caravans.some((c) => distance(c, town) < 2.4);
+  const price = Math.max(0, Math.round(18 * (1 - discount)) - (caravanInTown ? 4 : 0));
   if (state.coins < price) return { ok: false, reason: `resting costs ${price} coins` };
   state.coins -= price;
   state.foldPower = state.maxFoldPower;
@@ -487,6 +533,19 @@ export function step(state, dx, dy, dt) {
   }
   state.foldPower = Math.min(state.maxFoldPower,
     state.foldPower + dt * 0.55 * state.weather.foldRegen * seasonOf(state).regen);
+  // The front slides and the camels walk, whatever the courier does.
+  // Arrivals pay their dividend straight into the purse and say so;
+  // departures and front wraps stay quiet unless nothing else speaks.
+  for (const event of advanceTrade(state, dt)) {
+    if (event.type === 'arrived') {
+      const shortcut = event.payout.shortcut > 0
+        ? ` (shortcut bonus +${event.payout.shortcut} — your folds shortened the road)` : '';
+      const spoiled = event.payout.spoiled ? ' The cargo spoiled on the way.' : '';
+      say(state, `驼队 Caravan of ${event.caravan.cargo} ${event.caravan.zh} reached ${event.dest.name}: dividend +${event.payout.total} coins${shortcut}.${spoiled}`, 4);
+    } else if (event.type === 'front-wrapped' && state.messageT <= 0) {
+      say(state, `天气锋面 Weather front returns as a ${event.kind.name} — watch what it does to fold prices.`);
+    }
+  }
   const len = Math.hypot(dx, dy);
   state.player.moving = len > 0.01;
   if (len > 0.01) {

@@ -305,5 +305,150 @@ function near(a, b, eps, name) { ok(Math.abs(a - b) <= eps, `${name} (got ${a}, 
   ok(SEASONS.every((x) => x.tint && x.regen > 0), 'every season tints + regens');
 }
 
+// --- caravans & weather fronts 驼队与天气锋面 -------------------------
+{
+  const {
+    FRONT_KINDS, CARGO_KINDS, MAX_CARAVANS, createFront, frontKind,
+    frontStrengthAt, foldCostMultiplier, comboWindowBonus,
+    travelSpeedMultiplier, advanceFront, pickRoute, pickCargo,
+    createCaravanSystem, spawnCaravan, noteDiscovery, routeYield,
+    caravanEta, nearestCaravan, isEscorting, foldCaravans,
+    advanceTrade, tradeSummary, serializeTrade, restoreTrade,
+  } = await import('../game/src/caravan.js');
+
+  // front geometry: strongest at the heart, clear air outside the band
+  const front = createFront(7);
+  front.x = 20; front.kindIndex = 0; // tailwind
+  eq(frontKind(front).id, 'tailwind', 'front kind lookup');
+  near(frontStrengthAt(front, 20), 1, 0.001, 'front heart is full strength');
+  eq(frontStrengthAt(front, 30), 0, 'clear air outside the band');
+  ok(frontStrengthAt(front, 21.5) < 1 && frontStrengthAt(front, 21.5) > 0, 'band edge is partial');
+  ok(foldCostMultiplier(front, 20) < 1, 'tailwind front discounts folds');
+  eq(foldCostMultiplier(front, 35), 1, 'folds far from the front pay full price');
+  ok(comboWindowBonus(front, 20) > 0, 'tailwind stretches the combo fuse');
+  eq(comboWindowBonus(front, 35), 0, 'no fuse bonus in clear air');
+  ok(travelSpeedMultiplier(front, 20) > 1, 'tailwind speeds the road');
+  front.kindIndex = 2; // snow
+  ok(foldCostMultiplier(front, 20) > 1, 'snow front surcharges folds');
+  ok(travelSpeedMultiplier(front, 20) < 1, 'snow front slows the road');
+  ok(FRONT_KINDS.length >= 4 && CARGO_KINDS.length >= 6, 'front + cargo tables have variety');
+
+  // front advance + wrap rolls a new kind
+  const walker = createFront(3);
+  const x0 = walker.x;
+  eq(advanceFront(walker, 10), false, 'front does not wrap mid-sheet');
+  ok(walker.x > x0, 'front slides east');
+  walker.x = 60;
+  eq(advanceFront(walker, 1), true, 'front wraps past the eastern edge');
+  eq(walker.passes, 1, 'front passes counted');
+
+  // deterministic routes + cargo
+  const s = createGame(); startGame(s);
+  const r1 = pickRoute(s.places, s.seed, 5);
+  const r2 = pickRoute(s.places, s.seed, 5);
+  eq(r1.from.id, r2.from.id, 'route pick is deterministic (from)');
+  eq(r1.to.id, r2.to.id, 'route pick is deterministic (to)');
+  ok(r1.from.id !== r1.to.id && r1.from.town && r1.to.town, 'caravans run town to town');
+  eq(pickCargo(s.seed, 5).id, pickCargo(s.seed, 5).id, 'cargo pick is deterministic');
+
+  // a fresh game already has camels on the road + a log entry
+  ok(s.trade && s.trade.caravans.length === 2, 'two caravans start mid-haul');
+  ok(s.trade.log.length >= 1, 'discovery log opens with the front');
+  ok(tradeSummary(s).includes('caravans 2'), 'HUD summary counts caravans');
+  const nearOne = nearestCaravan(s.trade, s.player);
+  ok(nearOne && nearOne.distance >= 0, 'nearest caravan found');
+  ok(Number.isFinite(caravanEta(nearOne.caravan, s.places, s.trade.front)), 'caravan ETA is finite');
+  ok(!isEscorting(nearOne.caravan, { x: -50, y: -50 }), 'far courier is not escorting');
+  ok(isEscorting(nearOne.caravan, nearOne.caravan), 'standing with the camels escorts');
+
+  // spawn cap
+  const sys = createCaravanSystem(s.seed, s.places);
+  while (spawnCaravan(sys, s.places, s.seed)) { /* fill the road */ }
+  eq(sys.caravans.length, MAX_CARAVANS, 'caravan spawn respects the cap');
+  eq(spawnCaravan(sys, s.places, s.seed), null, 'full road spawns no more');
+
+  // discovery log: once per milestone, capped
+  const before = sys.log.length;
+  ok(noteDiscovery(sys, 'test-milestone', 'A test discovery.'), 'new milestone logs');
+  eq(noteDiscovery(sys, 'test-milestone', 'Again.'), null, 'milestone logs only once');
+  eq(sys.log.length, before + 1, 'log grew by one');
+
+  // route yield: shortcut bonus, escort premium, spoilage
+  const plain = { value: 20, flatDistance: 20, travelled: 20, escortedFor: 0, perishLeft: 0 };
+  eq(routeYield(plain).total, 20, 'plain haul pays cargo value');
+  const short = { ...plain, travelled: 10 };
+  ok(routeYield(short).shortcut > 0 && routeYield(short).total > 20, 'fold-shortened road pays a bonus');
+  const escorted = { ...plain, escortedFor: 9 };
+  ok(routeYield(escorted).total > 20, 'escorted caravan pays a premium');
+  const spoiled = { ...plain, perishLeft: -1 };
+  ok(routeYield(spoiled).spoiled && routeYield(spoiled).total < 20, 'spoiled cargo pays scrap');
+
+  // caravans ride the fold and unfold puts them back
+  const s2 = createGame(); startGame(s2);
+  const east = s2.trade.caravans[0];
+  east.x = 33.5; east.y = 5.5;
+  const rode = foldCaravans(s2.trade, 'v', 27, 'high', onFoldSide, mirrorPoint);
+  ok(rode >= 1, 'caravan on the flap rides the fold');
+  near(east.x, 20.5, 0.001, 'caravan mirrored across the crease');
+  eq(east.foldsRidden, 1, 'folds ridden counted');
+  const s3 = createGame(); startGame(s3);
+  const camel = s3.trade.caravans[0];
+  camel.x = 33.5; camel.y = 5.5;
+  const foldRes = applyFold(s3, 'v', 27, 'high');
+  ok(foldRes.ok && foldRes.caravansRode >= 1, 'applyFold reports caravans carried');
+  ok(unfold(s3).ok, 'unfold after caravan fold succeeds');
+  near(s3.trade.caravans[0].x, 33.5, 0.001, 'unfold returns the caravan to its road');
+
+  // fold pricing feels the front through sim.foldCost
+  const s4 = createGame(); startGame(s4);
+  s4.trade.front.x = 20; s4.trade.front.kindIndex = 0;
+  const cheap = foldCost(s4, 'v', 20, 'high');
+  ok(cheap.frontMult < 1 && cheap.cost < cheap.baseCost, 'sim fold cost uses the front discount');
+  s4.trade.front.kindIndex = 2;
+  const dear = foldCost(s4, 'v', 20, 'high');
+  ok(dear.frontMult > 1 && dear.cost > cheap.cost, 'snow front makes the same crease dearer');
+
+  // advance: arrival pays coins, counts, and logs
+  const s5 = createGame(); startGame(s5);
+  const arriving = s5.trade.caravans[0];
+  const dest = placeById(s5, arriving.to);
+  arriving.x = dest.x + 0.4; arriving.y = dest.y;
+  arriving.travelled = arriving.flatDistance / 2; // folds halved the road
+  const coins0 = s5.coins;
+  const events = advanceTrade(s5, 0.1);
+  ok(events.some((e) => e.type === 'arrived'), 'caravan arrival event fires');
+  ok(s5.coins > coins0, 'arrival dividend lands in the purse');
+  eq(s5.trade.arrivals, 1, 'arrivals counted');
+  ok(s5.trade.dividends > 0, 'dividends totalled');
+  ok(s5.trade.milestones['first-arrival'], 'first arrival milestone logged');
+  ok(!s5.trade.caravans.includes(arriving), 'arrived caravan leaves the road');
+
+  // escort accrues while the courier walks beside a caravan
+  const s6 = createGame(); startGame(s6);
+  const esc = s6.trade.caravans[0];
+  s6.player.x = esc.x; s6.player.y = esc.y;
+  advanceTrade(s6, 1);
+  ok(esc.escortedFor >= 1, 'escort time accrues beside the camels');
+  ok(s6.trade.milestones['first-escort'], 'first escort milestone logged');
+
+  // step() drives the whole system without breaking the order loop
+  const s7 = createGame(); startGame(s7);
+  const frontX0 = s7.trade.front.x;
+  for (let i = 0; i < 30; i++) step(s7, 0, 0, 1 / 30);
+  ok(s7.trade.front.x > frontX0, 'step slides the weather front');
+  ok(s7.trade.caravans.every((c) => c.age > 0), 'step ages the caravans');
+
+  // serialization round-trip + tolerant restore of old/malformed saves
+  const snap = serializeTrade(s7.trade);
+  const restored = restoreTrade(snap, s7.seed, s7.places);
+  eq(restored.caravans.length, s7.trade.caravans.length, 'serialize/restore keeps caravans');
+  eq(restored.front.x, s7.trade.front.x, 'serialize/restore keeps the front');
+  const legacy = restoreTrade(null, s7.seed, s7.places);
+  ok(legacy.caravans.length === 2, 'pre-system save restores a fresh road');
+  const mangled = restoreTrade({ caravans: [{ x: 'east' }, null], front: { x: 999 } }, s7.seed, s7.places);
+  eq(mangled.caravans.length, 0, 'malformed caravans are dropped, not crashed on');
+  ok(mangled.front.x <= 60, 'restored front is clamped to the sheet');
+}
+
 console.log(`selftest: ${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);
