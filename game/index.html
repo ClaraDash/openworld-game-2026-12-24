@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fold the Continent 《折叠大陆》 — you don't walk the map, you fold it</title>
+<meta name="description" content="An open-world courier game on one paper continent: you don't walk the map, you fold it. Fold a far shore over the crease and the temple lands at your feet; mountains fold into valleys, rivers into bridges. Ten deliveries on foot and by truck, with fold-power, fuel, weather and town favour.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='16' fill='%23274156'/%3E%3Cpath d='M8 78 L50 30 L50 78 Z' fill='%237ec850'/%3E%3Cpath d='M50 30 L92 78 L50 78 Z' fill='%23f2d492'/%3E%3Cpath d='M50 30 L92 20 L50 78 Z' fill='%23fff8e7' opacity='0.85'/%3E%3Ccircle cx='30' cy='62' r='7' fill='%23e63946'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" width="1280" height="720" aria-label="Fold the Continent — an open-world courier game where you fold the paper map itself to bring far landmarks to your feet, then walk or drive the folded route"></canvas>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p id="foot">You don't walk the map. You fold it · WASD walk/drive · E truck · F fold mode (click a crease side) · R unfold · T rest in town · click: route waypoint · P pause · M mute</p>
+</main>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
