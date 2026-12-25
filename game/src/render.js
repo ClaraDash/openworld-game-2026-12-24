@@ -4,7 +4,7 @@
 // Landmarks are drawn far larger than their tiles so a screenshot reads
 // at thumbnail size: lighthouse, snowpeak, port, temple, forest, volcano.
 
-import { WORLD_W, WORLD_H, TASKS, currentTask, targetPlace, sheetBounds, distance, grade, seasonOf, placeById, tradeSummary } from './sim.js';
+import { WORLD_W, WORLD_H, TASKS, currentTask, targetPlace, sheetBounds, distance, grade, seasonOf, placeById } from './sim.js';
 import { frontKind, frontStrengthAt, isEscorting } from './caravan.js';
 
 export const VIEW_W = 1280, VIEW_H = 720;
@@ -473,31 +473,31 @@ function drawHud(ctx, state, ui) {
   ctx.fillStyle = '#cfe8d8'; ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillText("You don't walk the map. You fold it.", 16, 43);
   const dist = distance(state.player, target).toFixed(0);
-  ctx.fillStyle = '#fff8e7'; ctx.font = '800 16px system-ui, sans-serif';
-  ctx.fillText(`Order ${state.taskIndex + 1}/${TASKS.length} · ${state.carrying ? 'Deliver' : 'Pick up'} → ${target.name} ${target.zh} · ${dist} tiles`, 400, 24);
-  ctx.font = '700 13.5px system-ui, sans-serif'; ctx.fillStyle = '#ffe9a8';
-  ctx.fillText(`Folds 折叠 ${state.foldsUsed}/${task.limit} (par ${task.par})   ★ ${state.stars}   Coins ${state.coins}   ${seasonOf(state).name} · ${state.weather.name}   ${state.mode === 'truck' ? '🚚 driving' : '🚶 on foot'}`, 400, 43);
+  ctx.fillStyle = '#fff8e7'; ctx.font = '800 18px system-ui, sans-serif';
+  ctx.fillText(`Order ${state.taskIndex + 1}/${TASKS.length} · ${state.carrying ? 'Deliver' : 'Pick up'} → ${target.name} ${target.zh} · ${dist} tiles`, 400, 25);
+  ctx.font = '700 14px system-ui, sans-serif'; ctx.fillStyle = '#ffe9a8';
+  ctx.fillText(`Folds 折叠 ${state.foldsUsed}/${task.limit} (par ${task.par})    ★ ${state.stars}    Coins ${state.coins}    ${seasonOf(state).name}`, 400, 44);
   bar(ctx, VIEW_W - 356, 8, 164, state.foldPower / state.maxFoldPower, '#b388ff', `折纸力 FOLD ${Math.round(state.foldPower)}`);
   bar(ctx, VIEW_W - 182, 8, 164, state.fuel / state.maxFuel, '#f4842c', `燃料 FUEL ${Math.round(state.fuel)}`);
-  // task card bottom-left (small)
+  // task card bottom-left: two large lines only — cargo, then the
+  // live message. Controls live on the title screen, not over the map.
   ctx.fillStyle = 'rgba(20,28,24,0.82)';
-  ctx.beginPath(); ctx.roundRect(14, VIEW_H - 104, 548, 90, 12); ctx.fill();
-  ctx.fillStyle = '#ffd23f'; ctx.font = '800 14px system-ui, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText(`📦 ${task.cargo} ${task.zh} · reward ${task.reward}+${state.sideQuest ? `   📌 board: ${state.sideQuest.cargo} → ${placeById(state, state.sideQuest.to).name} (${state.sideQuest.reward})` : '   📌 B in a town: quest-board parcel'}`, 28, VIEW_H - 78);
-  ctx.fillStyle = '#ffe9a8'; ctx.font = '700 12.5px system-ui, sans-serif';
+  ctx.beginPath(); ctx.roundRect(14, VIEW_H - 76, 624, 62, 12); ctx.fill();
+  ctx.fillStyle = '#ffd23f'; ctx.font = '800 16px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(`📦 ${task.cargo} ${task.zh} · reward ${task.reward}+${state.sideQuest ? `   📌 ${state.sideQuest.cargo} → ${placeById(state, state.sideQuest.to).name} (${state.sideQuest.reward})` : ''}`, 28, VIEW_H - 48);
+  ctx.fillStyle = '#e8f2ea'; ctx.font = '700 14.5px system-ui, sans-serif';
   const frontHere = state.trade ? frontStrengthAt(state.trade.front, state.player.x) : 0;
-  ctx.fillText(`🐫 ${tradeSummary(state)}${frontHere > 0.5 ? ' · you are inside the front!' : ''} · L discovery log`, 28, VIEW_H - 58);
-  ctx.fillStyle = '#e8f2ea'; ctx.font = '600 12.5px system-ui, sans-serif';
   ctx.fillText(ui.foldMode
-    ? 'FOLD MODE: move mouse to a crease, click a side to fold it over · F/Esc exit'
-    : 'WASD walk/drive · E truck · F fold mode · R unfold · T rest · B quest board · click: waypoint · P pause', 28, VIEW_H - 38);
-  ctx.fillText(state.messageT > 0 ? state.message : 'Towns refill fold-power + fuel. Favour ♥ makes it cheaper.', 28, VIEW_H - 20);
+    ? 'FOLD MODE: click a side of the red crease to fold it over · F/Esc exit'
+    : state.messageT > 0 ? state.message
+    : frontHere > 0.5 ? '🐫 You are inside the weather front — creases cost more here.'
+    : 'F fold mode · E truck · R unfold · T rest in town · B quest board', 28, VIEW_H - 24);
   drawMinimap(ctx, state);
   if (ui.foldMode && ui.hover) drawCreasePreview(ctx, state, ui);
 }
 
 function drawMinimap(ctx, state) {
-  const w = 176, h = 124, x0 = VIEW_W - w - 14, y0 = VIEW_H - h - 14;
+  const w = 132, h = 94, x0 = VIEW_W - w - 14, y0 = VIEW_H - h - 14;
   const b = sheetBounds(state);
   ctx.fillStyle = 'rgba(20,28,24,0.85)';
   ctx.beginPath(); ctx.roundRect(x0 - 6, y0 - 22, w + 12, h + 30, 12); ctx.fill();
@@ -611,31 +611,77 @@ export function draw(ctx, state, ui) {
   drawWeatherFront(ctx, state, b);
 
   if (anim) {
-    // The flipping flap: compress toward the crease, lift, paper back.
+    // The flipping flap: compress toward the crease, lift high, paper
+    // back — staged so the fold reads at thumbnail size: a tall lift,
+    // a soft shadow on the sheet below, a bright lifted far edge and
+    // two curved arrows tracing the flip over the crease.
     const k = Math.cos(Math.PI * Math.min(1, anim.t)); // 1 -> -1
-    const lift = Math.sin(Math.PI * Math.min(1, anim.t)) * cam.s * 1.5;
-    for (const t of sorted) {
-      if (!isFoldingTile(t)) continue;
+    const lift = Math.sin(Math.PI * Math.min(1, anim.t)) * cam.s * 2.7;
+    const flapTiles = sorted.filter(isFoldingTile);
+    if (flapTiles.length) {
+      const xs = flapTiles.map((t) => anim.axis === 'v' ? anim.line + (t.x + 0.5 - anim.line) * k : t.x + 0.5);
+      const ys = flapTiles.map((t) => anim.axis === 'h' ? anim.line + (t.y + 0.5 - anim.line) * k : t.y + 0.5);
+      const fx0 = Math.min(...xs) - 0.5, fx1 = Math.max(...xs) + 0.5;
+      const fy0 = Math.min(...ys) - 0.5, fy1 = Math.max(...ys) + 0.5;
+      // shadow the lifted flap throws on the sheet beneath it
+      ctx.fillStyle = `rgba(20,30,20,${0.30 * Math.sin(Math.PI * Math.min(1, anim.t))})`;
+      ctx.beginPath();
+      ctx.roundRect(X(fx0) + cam.s * 0.5, Y(fy0) + cam.s * 0.9,
+        (fx1 - fx0) * cam.s, (fy1 - fy0) * cam.s, 14);
+      ctx.fill();
+    }
+    for (const t of flapTiles) {
       const cx = t.x + 0.5, cy = t.y + 0.5;
       const fx = anim.axis === 'v' ? anim.line + (cx - anim.line) * k : cx;
       const fy = anim.axis === 'h' ? anim.line + (cy - anim.line) * k : cy;
       const ghost = { ...t, x: fx - 0.5, y: fy - 0.5 };
       ctx.save();
-      ctx.globalAlpha = 0.96;
-      ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 12;
+      ctx.globalAlpha = 0.98;
+      ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 16;
       drawTile(ctx, ghost, lift, anim.axis === 'v' && k < 0 ? -1 : 1);
       ctx.restore();
-      if (anim.t > 0.18 && anim.t < 0.92) { // paper-back sheen
-        ctx.fillStyle = `rgba(255,248,231,${0.34 * Math.sin(Math.PI * anim.t)})`;
+      if (anim.t > 0.12 && anim.t < 0.95) { // paper-back sheen, stronger
+        ctx.fillStyle = `rgba(255,248,231,${0.42 * Math.sin(Math.PI * anim.t)})`;
         ctx.fillRect(X(ghost.x), Y(ghost.y) - lift, cam.s, cam.s);
       }
     }
-    // crease highlight
-    ctx.strokeStyle = '#e63946'; ctx.lineWidth = 5;
-    ctx.beginPath();
-    if (anim.axis === 'v') { ctx.moveTo(X(anim.line), Y(b.minY)); ctx.lineTo(X(anim.line), Y(b.maxY)); }
-    else { ctx.moveTo(X(b.minX), Y(anim.line)); ctx.lineTo(X(b.maxX), Y(anim.line)); }
-    ctx.stroke();
+    // bright lifted far edge of the flap
+    if (flapTiles.length && anim.axis === 'v') {
+      const far = anim.side === 'high'
+        ? Math.max(...flapTiles.map((t) => anim.line + (t.x + 1 - anim.line) * k))
+        : Math.min(...flapTiles.map((t) => anim.line + (t.x - anim.line) * k));
+      ctx.strokeStyle = 'rgba(255,251,235,0.95)'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(X(far), Y(b.minY) - lift); ctx.lineTo(X(far), Y(b.maxY) - lift); ctx.stroke();
+    }
+    // crease highlight with a glow pass
+    for (const [w, style] of [[13, 'rgba(230,57,70,0.35)'], [6, '#e63946']]) {
+      ctx.strokeStyle = style; ctx.lineWidth = w;
+      ctx.beginPath();
+      if (anim.axis === 'v') { ctx.moveTo(X(anim.line), Y(b.minY)); ctx.lineTo(X(anim.line), Y(b.maxY)); }
+      else { ctx.moveTo(X(b.minX), Y(anim.line)); ctx.lineTo(X(b.maxX), Y(anim.line)); }
+      ctx.stroke();
+    }
+    // curved arrows: the flap is rotating over the crease
+    if (anim.axis === 'v' && anim.t > 0.08 && anim.t < 0.92) {
+      const dir = anim.side === 'high' ? -1 : 1;
+      for (const ay of [b.minY + 5.6, b.maxY - 3.2]) {
+        const cxp = X(anim.line), cyp = Y(ay) - lift * 0.55, r = cam.s * 1.9;
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cxp, cyp, r, dir > 0 ? Math.PI * 1.15 : -Math.PI * 0.15,
+          dir > 0 ? Math.PI * 1.95 : Math.PI * 0.65, dir < 0);
+        ctx.stroke();
+        const ea = dir > 0 ? Math.PI * 1.95 : Math.PI * 0.65;
+        const ex = cxp + Math.cos(ea) * r, ey = cyp + Math.sin(ea) * r;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(ex + dir * 16, ey + 4);
+        ctx.lineTo(ex - dir * 8, ey - 13);
+        ctx.lineTo(ex - dir * 4, ey + 15);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.lineCap = 'butt';
+    }
   }
 
   drawRoute(ctx, state, tNow);
@@ -656,7 +702,7 @@ export function draw(ctx, state, ui) {
       : (anim.side === 'high' ? p.y >= anim.line : p.y < anim.line));
     if (onFlap) {
       const k = Math.cos(Math.PI * Math.min(1, anim.t));
-      const lift = Math.sin(Math.PI * Math.min(1, anim.t)) * cam.s * 1.5;
+      const lift = Math.sin(Math.PI * Math.min(1, anim.t)) * cam.s * 2.7;
       const fx = anim.axis === 'v' ? anim.line + (p.x - anim.line) * k : p.x;
       const fy = anim.axis === 'h' ? anim.line + (p.y - anim.line) * k : p.y;
       const saved = { x: p.x, y: p.y };
@@ -686,21 +732,22 @@ export function draw(ctx, state, ui) {
   // season wash over the paper (spring green → winter blue)
   ctx.fillStyle = seasonOf(state).tint;
   ctx.fillRect(X(b.minX), Y(b.minY), b.w * cam.s, b.h * cam.s);
-  // Crease Combo banner — big, thumbnail-readable, with the fuse bar
+  // Crease Combo banner — compact, so the fold itself stays the
+  // biggest thing on screen; the fuse bar rides underneath.
   if (state.combo >= 2 && state.phase === 'playing') {
-    const pop = 1 + 0.06 * Math.sin(tNow * 9);
+    const pop = 1 + 0.04 * Math.sin(tNow * 9);
     ctx.save();
-    ctx.translate(VIEW_W / 2, 96); ctx.scale(pop, pop);
-    ctx.fillStyle = 'rgba(90,30,10,0.88)';
-    ctx.beginPath(); ctx.roundRect(-215, -26, 430, 52, 14); ctx.fill();
-    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.roundRect(-215, -26, 430, 52, 14); ctx.stroke();
-    ctx.fillStyle = '#ffd23f'; ctx.font = '900 27px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(`CREASE COMBO ×${state.combo} 连折!`, 0, 4);
+    ctx.translate(VIEW_W / 2, 84); ctx.scale(pop, pop);
+    ctx.fillStyle = 'rgba(90,30,10,0.82)';
+    ctx.beginPath(); ctx.roundRect(-168, -21, 336, 42, 12); ctx.fill();
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.roundRect(-168, -21, 336, 42, 12); ctx.stroke();
+    ctx.fillStyle = '#ffd23f'; ctx.font = '900 21px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(`CREASE COMBO ×${state.combo} 连折!`, 0, 3);
     ctx.fillStyle = 'rgba(255,248,231,0.35)';
-    ctx.fillRect(-195, 14, 390, 5);
+    ctx.fillRect(-150, 11, 300, 4);
     ctx.fillStyle = '#ff8fab';
-    ctx.fillRect(-195, 14, 390 * Math.max(0, state.comboT / 14), 5);
+    ctx.fillRect(-150, 11, 300 * Math.max(0, state.comboT / 14), 4);
     ctx.restore();
   }
 

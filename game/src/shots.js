@@ -12,14 +12,15 @@ function shotCover() {
   const s = createGame();
   startGame(s);
   s.taskIndex = 8; s.carrying = true; s.foldsUsed = 1; s.stars = 19; s.coins = 412;
-  const port = placeById(s, 'port');
-  s.player.x = 17.5; s.player.y = 12.5; s.player.dir = 1; s.player.moving = true; s.player.walkPhase = 2.2;
-  s.vehicle.x = 15.2; s.vehicle.y = 13.4; s.vehicle.dir = 1;
-  s.route = [{ x: 21.5, y: 10.5 }, { x: 25.5, y: 8.5 }];
+  s.player.x = 20.5; s.player.y = 11.5; s.player.dir = 1; s.player.moving = true; s.player.walkPhase = 2.2;
+  s.vehicle.x = 18.2; s.vehicle.y = 12.6; s.vehicle.dir = 1;
+  s.route = [{ x: 23.5, y: 9.5 }, { x: 25.8, y: 7.5 }];
   s.foldPower = 64; s.fuel = 78; s.combo = 3; s.comboT = 9; s.bestCombo = 3;
   s.sideQuest = { from: 'capital', to: 'temple', cargo: 'three paper cranes', zh: '三只纸鹤', reward: 48, carrying: true };
   say(s, 'Folding the east over — the Sun Temple is coming to you!', 99);
-  return { state: s, ui: { foldAnim: { axis: 'v', line: 27, side: 'high', t: 0.30 } } };
+  // held mid-flip with a tall lift: the eastern flap (temple, falls,
+  // volcano inverted on it) is visibly rotating over the red crease
+  return { state: s, ui: { foldAnim: { axis: 'v', line: 26, side: 'high', t: 0.34 } } };
 }
 
 // 2 — DRIVING: the truck crossing the folded river-bridge toward

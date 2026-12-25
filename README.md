@@ -8,6 +8,9 @@
 
 **You don't walk the map. You fold it.**
 
+10 orders · 8 landmarks · 6 towns · crease combos · quest board ·
+four seasons · paper caravans · weather fronts pricing every crease
+
 ![Fold the Continent — the eastern third of the continent mid-fold over a red crease, the Sun Temple and volcano upside down on the flipping flap, the courier and truck waiting on the gold route line](screenshots/1-fold-the-continent.jpg)
 
 Every open world makes you cross it. This one is a sheet of paper, and
